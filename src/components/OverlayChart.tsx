@@ -1,4 +1,5 @@
-import { absoluteCurrentRows, formatCurrent } from "../utils/currentDisplay";
+import { useSensorLabel } from "../contexts/SensorLabels";
+import { absoluteCurrentRows, formatCurrent, currentDisplayRange } from "../utils/currentDisplay";
 import { useCallback, useMemo, useRef, useEffect, useState } from "react";
 import {
   Chart as ChartJS,
@@ -280,6 +281,8 @@ export default function OverlayChart({
   globalDenoise = false,
   denoiseParams,
 }: OverlayChartProps) {
+  const sensorLabel = useSensorLabel();
+  const displayTitle = sensorLabel(title);
   const chartRef = useRef<ChartJS<"line"> | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dragStart, setDragStart] = useState<number | null>(null);
@@ -305,13 +308,10 @@ export default function OverlayChart({
   }, [magnitudeSeries, denoiseActive, denoiseParams, column, absoluteValues]);
 
   const yRange = useMemo(() => {
-    const range = yRangeForSeries(effectiveSeries, column);
-    if (!absoluteValues) return range;
-    const values = effectiveSeries.flatMap((s) => s.points.map((p) => p[s.column ?? column] as number)).filter(Number.isFinite);
-    if (!values.length) return { min: 0, max: 1 };
-    let maximum = 0;
-    for (const value of values) maximum = Math.max(maximum, value);
-    return { min: 0, max: maximum > 0 ? maximum * 1.05 : 1e-12 };
+    if (!absoluteValues) return yRangeForSeries(effectiveSeries, column);
+    return currentDisplayRange((function* () {
+      for (const s of effectiveSeries) for (const p of s.points) yield p[s.column ?? column] as number;
+    })());
   }, [effectiveSeries, column, absoluteValues]);
 
   const eventAnnotations = useMemo(() => {
@@ -350,7 +350,7 @@ export default function OverlayChart({
         const neutral = "#94a3b8";
         const baseColor = colorByEvent ? neutral : s.color;
         return {
-          label: s.label,
+          label: sensorLabel(s.label),
           data: pts.map((p) => ({
             x: elapsedMs(p),
             y: p[col] as number,
@@ -377,7 +377,7 @@ export default function OverlayChart({
         };
       });
     return { datasets };
-  }, [visibleSeries, column, colorByEvent, resolveEventVisual]);
+  }, [visibleSeries, column, colorByEvent, resolveEventVisual, sensorLabel]);
 
   const options: ChartOptions<"line"> = useMemo(
     () => {
@@ -390,7 +390,7 @@ export default function OverlayChart({
       plugins: {
         title: {
           display: true,
-          text: denoiseActive ? `${title} (Denoised)` : title,
+          text: denoiseActive ? `${displayTitle} (Denoised)` : displayTitle,
           font: { size: 11, weight: "bold" as const },
           padding: { top: 2, bottom: colorByEvent ? 46 : 4 },
           color: "#1a1a2e",
@@ -454,7 +454,7 @@ export default function OverlayChart({
     };
   },
   [
-      title,
+      displayTitle,
       yRange,
       visibleSeries,
       showLegend,

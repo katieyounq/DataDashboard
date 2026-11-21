@@ -1,3 +1,4 @@
+import { saveExport } from "./saveExport";
 // Minimal OOXML writer for this table; exports real .xlsx files without a server.
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const columnName = (n: number): string => {
@@ -5,9 +6,12 @@ const columnName = (n: number): string => {
   for (n++; n; n = Math.floor((n - 1) / 26)) result = String.fromCharCode(65 + (n - 1) % 26) + result;
   return result;
 };
-const rgb = (value: string, fallback: string): string => {
-  const match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-  return match ? match.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, "0")).join("").toUpperCase() : fallback;
+export const rgb = (value: string, fallback: string): string => {
+  const match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+  if (!match) return fallback;
+  // Canvas/DOM transparency has black RGB components; composite onto white.
+  const alpha = match[4] === undefined ? 1 : Number(match[4]);
+  return match.slice(1, 4).map((n) => Math.round(Number(n) * alpha + 255 * (1 - alpha)).toString(16).padStart(2, "0")).join("").toUpperCase();
 };
 
 function zip(files: Record<string, string>): Uint8Array {
@@ -53,7 +57,7 @@ export function buildLossWorkbook(table: HTMLTableElement): Uint8Array {
     const id = styles.length; styleIds.set(key, id);
     fonts.push(`<font><sz val="11"/><color rgb="FF${fg}"/><name val="Calibri"/>${header ? "<b/>" : ""}</font>`);
     fills.push(`<fill><patternFill patternType="solid"><fgColor rgb="FF${bg}"/><bgColor indexed="64"/></patternFill></fill>`);
-    styles.push(`<xf numFmtId="${format}" fontId="${id}" fillId="${id + 2}" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="${header ? "center" : format ? "right" : "left"}"/></xf>`);
+    styles.push(`<xf numFmtId="${format}" fontId="${id}" fillId="${id + 2}" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center" horizontal="${header ? "center" : format ? "right" : "left"}"/></xf>`);
     return id;
   }
   style("FFFFFF", "000000", false, 0);
@@ -63,11 +67,11 @@ export function buildLossWorkbook(table: HTMLTableElement): Uint8Array {
     for (const cell of Array.from(row.cells)) {
       while (occupied.has(`${ri}:${ci}`)) ci++;
       const ref = `${columnName(ci)}${ri + 1}`;
-      const text = cell.textContent?.trim() || "";
+      const text = cell.innerText?.trim() || cell.textContent?.trim() || "";
       const numeric = /^-?\d+(\.\d+)?$/.test(text);
       const computed = getComputedStyle(cell);
-      const format = numeric ? (cell.style.backgroundColor ? 165 : 164) : 0;
-      const sid = style(rgb(computed.backgroundColor, "FFFFFF"), rgb(computed.color, "000000"), cell.tagName === "TH", format);
+      const format = numeric ? (cell.classList.contains("loss-percent") ? 165 : 164) : 0;
+      const sid = style(cell.classList.contains("loss-percent") ? rgb(computed.backgroundColor, "FFFFFF") : "FFFFFF", cell.classList.contains("loss-percent") ? rgb(computed.color, "000000") : "000000", cell.tagName === "TH", format);
       cells.push(numeric ? `<c r="${ref}" s="${sid}"><v>${Number(text)}</v></c>` : `<c r="${ref}" s="${sid}" t="inlineStr"><is><t>${xml(text)}</t></is></c>`);
       for (let r = ri; r < ri + cell.rowSpan; r++) for (let c = ci; c < ci + cell.colSpan; c++) {
         occupied.add(`${r}:${c}`);
@@ -76,9 +80,9 @@ export function buildLossWorkbook(table: HTMLTableElement): Uint8Array {
       if (cell.rowSpan > 1 || cell.colSpan > 1) merges.push(`<mergeCell ref="${ref}:${columnName(ci + cell.colSpan - 1)}${ri + cell.rowSpan}"/>`);
       ci += cell.colSpan; maxColumns = Math.max(maxColumns, ci);
     }
-    return `<row r="${ri + 1}" ht="22" customHeight="1">${cells.join("")}</row>`;
+    return `<row r="${ri + 1}" ht="${ri === 1 ? 54 : 22}" customHeight="1">${cells.join("")}</row>`;
   });
-  const sheet = `<worksheet ${ns}><sheetViews><sheetView workbookViewId="0"><pane xSplit="2" ySplit="2" topLeftCell="C3" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="${maxColumns}" width="17" customWidth="1"/></cols><sheetData>${rows.join("")}</sheetData><mergeCells count="${merges.length}">${merges.join("")}</mergeCells></worksheet>`;
+  const sheet = `<worksheet ${ns}><sheetViews><sheetView workbookViewId="0"><pane xSplit="2" ySplit="3" topLeftCell="C4" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="${maxColumns}" width="17" customWidth="1"/></cols><sheetData>${rows.join("")}</sheetData><mergeCells count="${merges.length}">${merges.join("")}</mergeCells></worksheet>`;
   const borders = '<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom><diagonal/></border>';
   return zip({
     '[Content_Types].xml': '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
@@ -90,11 +94,8 @@ export function buildLossWorkbook(table: HTMLTableElement): Uint8Array {
   });
 }
 
-export function downloadLossTable(table: HTMLTableElement): void {
+export async function downloadLossTable(table: HTMLTableElement): Promise<string> {
   const bytes = buildLossWorkbook(table);
   const blob = new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const url = URL.createObjectURL(blob), link = document.createElement("a");
-  link.href = url; link.download = "loss-per-event.xlsx";
-  document.body.appendChild(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveExport(blob, "loss-per-event.xlsx");
 }

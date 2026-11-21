@@ -1,3 +1,4 @@
+import { saveExport } from "./saveExport";
 import Papa from "papaparse";
 import { parseDataConfigCsvText, type DataConfigRowParsed } from "./dataConfigCsv";
 
@@ -14,14 +15,10 @@ export function serializeConfig(rows: DataConfigRowParsed[]): string {
   return Papa.unparse([headers, ...rows.map((row) => row.columns ?? [])], { delimiter: "\t", newline: "\r\n" }) + "\r\n";
 }
 
-export function downloadConfig(rows: DataConfigRowParsed[]): void {
-  if (!rows.length) return;
-  const url = URL.createObjectURL(new Blob([serializeConfig(rows)], { type: "text/tab-separated-values;charset=utf-8" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `DataConfig-${new Date(rows[0].startTimeMs).toISOString().replace(/[:.]/g, "-")}.csv`;
-  document.body.appendChild(anchor); anchor.click(); anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+export async function downloadConfig(rows: DataConfigRowParsed[]): Promise<string> {
+  if (!rows.length) throw new Error("No configuration rows to save.");
+  const name = `DataConfig-${new Date(rows[0].startTimeMs).toISOString().replace(/[:.]/g, "-")}.csv`;
+  return saveExport(new Blob([serializeConfig(rows)], { type: "text/tab-separated-values;charset=utf-8" }), name);
 }
 
 export function representativeSensorRow(rows: DataConfigRowParsed[]): number {

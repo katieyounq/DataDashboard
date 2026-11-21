@@ -7,6 +7,8 @@ import type { DataConfigRowParsed } from "../utils/dataConfigCsv";
 const COLS = [1, 2, 3, 4, 5, 6] as const;
 
 interface SensorControlDeckProps {
+  showSensorDifference: boolean;
+  onToggleSensorDifference: () => void;
   windowSize: number;
   onWindowSizeChange: (n: number) => void;
   dataTimeBounds: { min: number; max: number } | null;
@@ -45,6 +47,8 @@ interface SensorControlDeckProps {
 }
 
 export default function SensorControlDeck({
+  showSensorDifference,
+  onToggleSensorDifference,
   windowSize,
   onWindowSizeChange,
   dataTimeBounds,
@@ -120,6 +124,9 @@ export default function SensorControlDeck({
           <div className="deck-col deck-col-signal">
             <h4>Signal</h4>
             <div className="deck-pills">
+              <button type="button" aria-pressed={showSensorDifference}
+                className={`deck-pill${showSensorDifference ? " deck-pill--active" : ""}`}
+                onClick={onToggleSensorDifference}>Sensor Difference</button>
               <button
                 type="button"
                 className={`deck-pill${showSingleEnded ? " deck-pill--active" : ""}`}

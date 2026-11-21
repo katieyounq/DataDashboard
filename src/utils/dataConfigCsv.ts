@@ -11,7 +11,7 @@ export interface DataConfigRowParsed {
   eventName: string;
   heartbeatMagnitude?: number;
   /** dacForce voltage per column (1-6), from DataConfig columns dacForce1..dacForce6. */
-  dacForceVolts?: number[];
+  dacForceVolts?: (number | null)[];
 }
 
 import { colorForEventName } from "./eventColors";
@@ -97,12 +97,12 @@ function parseDataConfigCsvColumns(cols: string[]): DataConfigRowParsed | null {
     if (Number.isFinite(v) && v > 0) heartbeatMagnitude = v;
   }
 
-  let dacForceVolts: number[] | undefined;
+  let dacForceVolts: (number | null)[] | undefined;
   if (cols.length > DCOL_DAC_FORCE_END) {
     dacForceVolts = [];
     for (let i = DCOL_DAC_FORCE_START; i <= DCOL_DAC_FORCE_END; i++) {
       const v = parseFloat(cols[i]);
-      dacForceVolts.push(Number.isFinite(v) ? v : 0);
+      dacForceVolts.push(Number.isFinite(v) ? v : null);
     }
   }
 

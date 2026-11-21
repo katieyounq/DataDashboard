@@ -13,38 +13,28 @@ export interface LossResult {
   nTotal: number;
 }
 
-/** Heatmap thresholds use the displayed loss values: 0.70 red to 0.95 green.
- * Calculations and displayed percentage units are unchanged.
- */
-export function lossHeatmapColor(lossPct: number): string {
-  const stops: [number, [number, number, number]][] = [
-    [0.70,  [153, 27, 27]],   // #991b1b
-    [0.75,  [239, 68, 68]],   // #ef4444
-    [0.85,  [234, 179, 8]],   // #eab308
-    [0.95,  [34, 197, 94]],   // #22c55e
-  ];
-
-  if (lossPct <= stops[0][0]) return `rgb(${stops[0][1].join(",")})`;
-  if (lossPct >= stops[stops.length - 1][0])
-    return `rgb(${stops[stops.length - 1][1].join(",")})`;
-
-  for (let i = 0; i < stops.length - 1; i++) {
-    const [lo, cLo] = stops[i];
-    const [hi, cHi] = stops[i + 1];
-    if (lossPct >= lo && lossPct <= hi) {
-      const t = (lossPct - lo) / (hi - lo);
-      const r = Math.round(cLo[0] + (cHi[0] - cLo[0]) * t);
-      const g = Math.round(cLo[1] + (cHi[1] - cLo[1]) * t);
-      const b = Math.round(cLo[2] + (cHi[2] - cLo[2]) * t);
-      return `rgb(${r},${g},${b})`;
-    }
-  }
-  return `rgb(${stops[stops.length - 1][1].join(",")})`;
+/** Percentage bands: the calculation already multiplies the ratio by 100. */
+export const LOSS_COLOR_BANDS = [
+  { min: 50, color: "#991b1b", text: "#ffffff" },
+  { min: 55, color: "#dc2626", text: "#ffffff" },
+  { min: 60, color: "#ea580c", text: "#000000" },
+  { min: 65, color: "#f59e0b", text: "#000000" },
+  { min: 70, color: "#facc15", text: "#000000" },
+  { min: 75, color: "#d9ed22", text: "#000000" },
+  { min: 80, color: "#a3e635", text: "#000000" },
+  { min: 85, color: "#65c943", text: "#000000" },
+  { min: 90, color: "#22c55e", text: "#000000" },
+  { min: 95, color: "#16a34a", text: "#000000" },
+  { min: 100, color: "#087f3e", text: "#ffffff" },
+] as const;
+function lossBand(value: number) {
+  return LOSS_COLOR_BANDS[Math.max(0, Math.min(10, Math.floor((value - 50) / 5)))];
 }
-
-/** Foreground color for readability against a heatmap background. */
+export function lossHeatmapColor(lossPct: number): string {
+  return Number.isFinite(lossPct) ? lossBand(lossPct).color : "#ffffff";
+}
 export function lossHeatmapTextColor(lossPct: number): string {
-  return lossPct <= 0.72 ? "#fff" : "#000";
+  return Number.isFinite(lossPct) ? lossBand(lossPct).text : "#000000";
 }
 
 /**

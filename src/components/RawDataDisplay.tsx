@@ -1,3 +1,5 @@
+import { useSensorLabel } from "../contexts/SensorLabels";
+import { chooseDataFolder, exportError } from "../utils/saveExport";
 import { downloadLossTable } from "../utils/exportLossTable";
 import React, { useCallback, useMemo, useState, type ChangeEvent } from "react";
 import OverlayChart, { type OverlaySeries } from "./OverlayChart";
@@ -24,7 +26,7 @@ import {
   type DataConfigRowParsed,
 } from "../utils/dataConfigCsv";
 import { elapsedMs } from "../utils/dataTimeBounds";
-import { computeLossPerEvent, lossHeatmapColor, lossHeatmapTextColor, type LossResult } from "../utils/lossCalculation";
+import { computeLossPerEvent, LOSS_COLOR_BANDS, lossHeatmapColor, lossHeatmapTextColor, type LossResult } from "../utils/lossCalculation";
 
 const DAC_F_TOKEN = "DAC F (V)";
 const VALUE_COL: keyof DataRow = "col6";
@@ -73,6 +75,7 @@ function sensorSingleEndedDiff(
 }
 
 interface RawDataDisplayProps {
+  showSensorDifference: boolean;
   windowedTokenMap: Map<string, DataRow[]>;
   dataTimeBounds: { min: number; max: number } | null;
   timeLowRatio: number;
@@ -94,6 +97,7 @@ interface RawDataDisplayProps {
 }
 
 export default function RawDataDisplay({
+  showSensorDifference,
   windowedTokenMap,
   dataTimeBounds,
   timeLowRatio,
@@ -113,6 +117,8 @@ export default function RawDataDisplay({
   globalDenoise,
   denoiseParams,
 }: RawDataDisplayProps) {
+  const sensorLabel = useSensorLabel();
+  const [exportMessage, setExportMessage] = useState("");
   const [diffSlotA, setDiffSlotA] = useState("1A");
   const [diffSlotB, setDiffSlotB] = useState("6A");
   const [combRefA, setCombRefA] = useState<RefCheckId>("ref-1a");
@@ -396,7 +402,7 @@ export default function RawDataDisplay({
                 const dataCol = slotDataColumn(slot);
                 return (
                   <div key={slot} className="raw-slot-block">
-                    <div className="raw-slot-block-label">{slot}</div>
+                    <div className="raw-slot-block-label">{sensorLabel(slot)}</div>
                     <div className="raw-row raw-row-4">
                       <OverlayChart pageTitle="Raw Data"
                         title={`${slot} UL`}
@@ -463,18 +469,25 @@ export default function RawDataDisplay({
             return (
               <section className="chart-section loss-section">
                 <h3 className="chart-section-title">Loss (%) per Event</h3>
-                <button type="button" disabled={!sortedLossEvents.length} onClick={(e) => {
+                <button type="button" disabled={!sortedLossEvents.length} onClick={async (e) => {
                   const table = e.currentTarget.closest("section")?.querySelector("table");
-                  if (table) downloadLossTable(table);
-                }}>Download Excel table</button>
+                  try { if (table) setExportMessage(`Saved ${await downloadLossTable(table)}`); }
+                  catch (error) { setExportMessage(exportError(error)); }
+                }}>Save Excel table to data folder</button>
+                <button type="button" onClick={async () => {
+                  try { setExportMessage(`Export folder: ${await chooseDataFolder()}`); }
+                  catch (error) { setExportMessage(exportError(error)); }
+                }}>Choose data folder</button>
+                <p role="status">{exportMessage}</p>
                 <div className="loss-heatmap-key" aria-label="Loss color scale">
                   <span>Loss (%) color scale:</span>
-                  {[0.70, 0.75, 0.85, 0.95, 1].map((value) => (
-                    <span key={value} style={{ backgroundColor: lossHeatmapColor(value), color: lossHeatmapTextColor(value), padding: "4px 8px" }}>
-                      {value === 0.70 ? "≤ " : value === 1 ? "≥ " : ""}{value.toFixed(2)}%
+                  {LOSS_COLOR_BANDS.map((band, index) => (
+                    <span key={band.min} style={{ backgroundColor: band.color, color: band.text, padding: "4px 8px" }}>
+                      {index === 10 ? "≥100%" : `${band.min}–<${band.min + 5}%`}
                     </span>
                   ))}
                 </div>
+                <p className="chart-section-hint">Values below 50% use the first color band; values above 100% use the last.</p>
                 <p className="chart-section-hint">
                   Loss = (Avg<sub>high</sub> − Avg<sub>low</sub>) / heartbeatMagnitude × 100%.
                   Avg Output = mean ADC value across all points in the event.
@@ -489,19 +502,34 @@ export default function RawDataDisplay({
                     <table className="loss-table loss-table--pivoted">
                       <thead>
                         <tr>
-                          <th rowSpan={2}>Sensor</th>
-                          <th rowSpan={2}>ISFET</th>
+                          <th rowSpan={3}>Sensor</th>
+                          <th rowSpan={3}>ISFET</th>
                           {lossEventVisuals.map((ev, i) => (
-                            <th key={sortedLossEvents[i]} colSpan={2} className="loss-event-header">
+                            <th key={sortedLossEvents[i]} colSpan={4} className="loss-event-header">
                               <span className="color-key-dot" style={{ backgroundColor: ev.color }} />
                               {ev.caption}
                             </th>
                           ))}
                         </tr>
                         <tr>
+                          {sortedLossEvents.map((ec) => {
+                            const config = [...dataConfigEntries].filter((row) => row.eventCounter === ec).sort((a, b) => b.startTimeMs - a.startTimeMs)[0];
+                            const forceValues = config?.dacForceVolts;
+                            const forces = forceValues?.length === 6 && forceValues.every((value) => value !== null && value === forceValues[0])
+                              ? `${forceValues[0]} V`
+                              : forceValues?.map((value, index) => value === null ? null : `col ${index + 1}: ${value} V`).filter(Boolean).join("; ");
+                            return <th key={ec} colSpan={4} className="loss-event-metadata">
+                              Force: {forces || "—"}<br />
+                              Heartbeat magnitude: {config?.heartbeatMagnitude === undefined ? "—" : `${config.heartbeatMagnitude} V`}
+                            </th>;
+                          })}
+                        </tr>
+                        <tr>
                           {sortedLossEvents.map((ec) => (
                             <React.Fragment key={ec}>
                               <th className="loss-sub-header loss-event-start">Avg Output</th>
+                              <th className="loss-sub-header">Avg High Output</th>
+                              <th className="loss-sub-header">Avg Low Output</th>
                               <th className="loss-sub-header">Loss (%)</th>
                             </React.Fragment>
                           ))}
@@ -521,14 +549,16 @@ export default function RawDataDisplay({
                           ];
                           return roles.map(([role, rMap], ri) => (
                             <tr key={`${slot}-${role}`} className={ri === 0 ? "loss-group-start" : undefined}>
-                              {ri === 0 && <td rowSpan={3} className="loss-sensor-cell">{slot}</td>}
+                              {ri === 0 && <td rowSpan={3} className="loss-sensor-cell">{sensorLabel(slot)}</td>}
                               <td className="loss-role-cell">{role}</td>
                               {sortedLossEvents.map((ec) => {
                                 const r = rMap.get(ec);
                                 return (
                                   <React.Fragment key={ec}>
                                     <td className="loss-val loss-event-start">{r ? r.avgOutput.toFixed(6) : "—"}</td>
-                                    <td className="loss-val" style={r ? { backgroundColor: lossHeatmapColor(r.loss), color: lossHeatmapTextColor(r.loss) } : undefined}>{r ? r.loss.toFixed(4) : "—"}</td>
+                                    <td className="loss-val">{r ? r.avgHigh.toFixed(6) : "—"}</td>
+                                    <td className="loss-val">{r ? r.avgLow.toFixed(6) : "—"}</td>
+                                    <td className="loss-val loss-percent" style={r ? { backgroundColor: lossHeatmapColor(r.loss), color: lossHeatmapTextColor(r.loss) } : undefined}>{r ? r.loss.toFixed(4) : "—"}</td>
                                   </React.Fragment>
                                 );
                               })}
@@ -546,7 +576,9 @@ export default function RawDataDisplay({
                                 return (
                                   <React.Fragment key={ec}>
                                     <td className="loss-val loss-event-start">{r ? r.avgOutput.toFixed(6) : "—"}</td>
-                                    <td className="loss-val" style={r ? { backgroundColor: lossHeatmapColor(r.loss), color: lossHeatmapTextColor(r.loss) } : undefined}>{r ? r.loss.toFixed(4) : "—"}</td>
+                                    <td className="loss-val">{r ? r.avgHigh.toFixed(6) : "—"}</td>
+                                    <td className="loss-val">{r ? r.avgLow.toFixed(6) : "—"}</td>
+                                    <td className="loss-val loss-percent" style={r ? { backgroundColor: lossHeatmapColor(r.loss), color: lossHeatmapTextColor(r.loss) } : undefined}>{r ? r.loss.toFixed(4) : "—"}</td>
                                   </React.Fragment>
                                 );
                               })}
@@ -594,7 +626,7 @@ export default function RawDataDisplay({
                 const dataCol = slotDataColumn(slot);
                 return (
                   <div key={`d-${slot}`} className="raw-slot-block">
-                    <div className="raw-slot-block-label">{slot}</div>
+                    <div className="raw-slot-block-label">{sensorLabel(slot)}</div>
                     <div className="raw-row raw-row-4">
                       <OverlayChart pageTitle="Raw Data"
                         title={`${slot} UR−UL`}
@@ -643,7 +675,7 @@ export default function RawDataDisplay({
             </section>
           )}
 
-          <section className="chart-section">
+          {showSensorDifference && <section className="chart-section">
             <h3 className="chart-section-title">Sensor Difference (single-ended)</h3>
             <p className="chart-section-hint">
               Select two sensors to display the pointwise difference of their single-ended (ADC) data.
@@ -724,7 +756,7 @@ export default function RawDataDisplay({
                 </div>
               </>
             ) : null}
-          </section>
+          </section>}
 
           {showRefBlock && (
             <section className="chart-section ref-chart-section">

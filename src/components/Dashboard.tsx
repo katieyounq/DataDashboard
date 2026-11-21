@@ -1,3 +1,5 @@
+import { SensorLabelsContext } from "../contexts/SensorLabels";
+import { setExportSession } from "../utils/saveExport";
 import DataConfigPage from "./DataConfigPage";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import FileUpload from "./FileUpload";
@@ -54,6 +56,7 @@ export default function Dashboard() {
   const [hiddenEvents, setHiddenEvents] = useState<Set<number>>(() => new Set());
 
   const [selectedSlots, setSelectedSlots] = useState<Set<string>>(() => new Set(["1A"]));
+  const [showSensorDifference, setShowSensorDifference] = useState(true);
   const [showSingleEnded, setShowSingleEnded] = useState(true);
   const [showDiff, setShowDiff] = useState(true);
   const [showSingleEndedRE, setShowSingleEndedRE] = useState(false);
@@ -426,7 +429,17 @@ export default function Dashboard() {
     });
   }, []);
 
+  useEffect(() => {
+    let canceled = false;
+    if (fileName && mode !== "live") { setExportSession(fileName); return; }
+    fetch(`${API_BASE}/api/status`).then((response) => response.json()).then((status) => {
+      if (!canceled) setExportSession(status.path?.split(/[\\/]/).pop() ?? null);
+    }).catch(() => setExportSession(null));
+    return () => { canceled = true; };
+  }, [fileName, mode]);
+
   return (
+    <SensorLabelsContext.Provider value={dataConfigScoped}>
     <div className="dashboard">
       <header className="dashboard-header">
         <div className="header-left">
@@ -705,6 +718,7 @@ export default function Dashboard() {
             </div>
             {filteredTokenMap && (
               <RawDataDisplay
+                showSensorDifference={showSensorDifference}
                 windowedTokenMap={filteredTokenMap}
                 dataTimeBounds={dataTimeBounds}
                 timeLowRatio={timeLowRatio}
@@ -727,6 +741,8 @@ export default function Dashboard() {
             )}
           </div>
           <SensorControlDeck
+            showSensorDifference={showSensorDifference}
+            onToggleSensorDifference={() => setShowSensorDifference((value) => !value)}
             windowSize={windowSize}
             onWindowSizeChange={setWindowSize}
             dataTimeBounds={dataTimeBounds}
@@ -767,5 +783,6 @@ export default function Dashboard() {
         </div>
       )}
     </div>
+    </SensorLabelsContext.Provider>
   );
 }

@@ -1,3 +1,5 @@
+import { chooseDataFolder, exportError } from "../utils/saveExport";
+import { displayWell } from "../utils/sensorLabels";
 import { useEffect, useMemo, useState } from "react";
 import { colorForEventName, parseDataConfigCsvText, type DataConfigRowParsed } from "../utils/dataConfigCsv";
 import { downloadConfig, editConfigCell, representativeSensorRow, serializeConfig } from "../utils/configEditor";
@@ -38,7 +40,8 @@ export default function DataConfigPage({ entries, experimentStart, onSave }: Pro
     <div className="config-editor-toolbar">
       <div><h2>Experiment configuration</h2><p>{experimentStart === null ? "Load experiment data first." : `Session start: ${new Date(experimentStart).toLocaleString()}`}</p></div>
       <button disabled={!draft.length} onClick={save}>Save changes</button>
-      <button disabled={!draft.length} onClick={() => downloadConfig(draft)}>Download experiment CSV{dirty ? " (with edits)" : ""}</button>
+      <button onClick={async () => { try { setMessage(`Export folder: ${await chooseDataFolder()}`); } catch (error) { setMessage(exportError(error)); } }}>Choose data folder</button>
+      <button disabled={!draft.length} onClick={async () => { try { setMessage(`Saved ${await downloadConfig(draft)}`); } catch (error) { setMessage(exportError(error)); } }}>Save experiment CSV{dirty ? " (with edits)" : ""}</button>
       <button disabled={experimentStart === null} onClick={() => {
         try {
           const text = localStorage.getItem(`data-config:${experimentStart}`);
@@ -58,7 +61,7 @@ export default function DataConfigPage({ entries, experimentStart, onSave }: Pro
         <div className="config-sensor-grid">{["A", "B", "C", "D"].flatMap((letter) => Array.from({ length: 6 }, (_, i) => {
           const well = `${letter}${i + 1}`;
           const col = headers.findIndex((header) => header.trim().toUpperCase() === well);
-          return <label key={well}><strong>{well}</strong><input aria-label={`Sensor ID ${well}`} disabled={col < 0} placeholder={col < 0 ? "Column not provided" : "Empty"}
+          return <label key={well}><strong>{displayWell(well)}</strong><input aria-label={`Sensor ID ${displayWell(well)}`} disabled={col < 0} placeholder={col < 0 ? "Column not provided" : "Empty"}
             value={col < 0 ? "" : draft[sensorRow]?.columns?.[col] ?? ""} onChange={(e) => change(sensorRow, col, e.target.value)} /></label>;
         }))}</div>
       </section>
@@ -67,7 +70,7 @@ export default function DataConfigPage({ entries, experimentStart, onSave }: Pro
           <td><input aria-label={`Event name row ${i + 1}`} value={row.columns?.[3] ?? ""} onChange={(e) => change(i, 3, e.target.value)} /></td></tr>)}
       </tbody></table><p>Save changes to update event names and colors throughout the dashboard.</p></section>
       <section><h3>All configuration fields</h3><p>Start time and event counter are read-only. Empty cells and additional columns are retained.</p>
-        <div className="config-fields-scroll"><table><thead><tr>{headers.map((header, i) => <th key={i}>{header || `Column ${i + 1}`}</th>)}</tr></thead><tbody>
+        <div className="config-fields-scroll"><table><thead><tr>{headers.map((header, i) => <th key={i}>{displayWell(header) || `Column ${i + 1}`}</th>)}</tr></thead><tbody>
           {draft.map((row, ri) => <tr key={ri}>{headers.map((_, ci) => <td key={ci}>{ci < 2 ? row.columns?.[ci] : <input aria-label={`Row ${ri + 1}, ${headers[ci]}`} value={row.columns?.[ci] ?? ""} onChange={(e) => change(ri, ci, e.target.value)} />}</td>)}</tr>)}
         </tbody></table></div>
       </section>

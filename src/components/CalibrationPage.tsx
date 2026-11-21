@@ -1,3 +1,4 @@
+import { useSensorLabel } from "../contexts/SensorLabels";
 import { useCallback, useMemo, useRef, useState, useEffect, type ChangeEvent } from "react";
 import {
   Chart as ChartJS,
@@ -273,11 +274,12 @@ function CalibrationComparisonChart({
   title: string;
   yLabel: string;
 }) {
+  const sensorLabel = useSensorLabel();
   if (entries.length === 0) return null;
 
   const labels = ROLES;
   const datasets = entries.map((entry, i) => ({
-    label: entry.label,
+    label: sensorLabel(entry.label),
     data: ROLES.map((role) => {
       const v = parseFloat(entry.values[role][field]);
       return Number.isFinite(v) ? v : 0;
@@ -307,7 +309,7 @@ function CalibrationComparisonChart({
       },
       title: {
         display: true,
-        text: title,
+        text: sensorLabel(title),
         font: { size: 14 },
       },
       tooltip: {
